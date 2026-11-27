@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.2.1 (2026-11-27)
+
+One finding of the review of 2026-11-26 (item 14; plugins-services F1), a P2: Jenkins was read with your API token for
+anyone who asked. The user's decision of 2026-11-26 for reads made with a key: "Page-only".
+
+- **Read again is asked only from its page**: `refresh` is in `PAGE_ONLY_HOOKS` (beside `build` and `unlock`), no
+  longer a read anyone here could ask (`READ_HOOKS`). Another plugin's ask and an ask that names no one are refused,
+  and liminal-platform asks its login whether you are at the page. It is the one hook that reads, beside a build.
+- **The status reads nothing**: `status` and `present`, which anyone on this machine may ask, send Jenkins nothing.
+  The status says what Read again found last and when, or "Jenkins at … : not read yet (Read again asks it)", with
+  what this machine itself shows (here.py's look, which needs no key and no rights, made 30 s apart at most). Before,
+  the status itself read once its 30 s were over, so any program here could have Jenkins asked with your token and be
+  handed its jobs, its build queue and its nodes.
+- **A build reads anew itself**: asked on the page where Jenkins was read, it reads Jenkins again once it is queued,
+  or once it failed (it used to forget what was read, for the status to read anew); a read that cannot be made then
+  leaves Jenkins not read, never as it was before the build. A build asked where nothing was read (the command
+  line's) reads nothing after it.
+- **A reading is its settings' own**: dropped once they name another address, user or token (the login is asked,
+  never Jenkins), and forgotten on `settings_changed` and after each step of its container, as before.
+- **The command line** reads before it prints: `status` and `jobs` ask Read again first (the command typed is the
+  ask).
+- Gone with the status's own read: a status waiting for another's read under way, and its "is being read" summary (a
+  second Read again still waits 60 s at most, then says so).
+- **Unlock…'s words corrected** (the same review, F2): the password is kept and logged nowhere by this plugin, but
+  Jenkins itself prints it in its own log when it first starts. The form, the hook's words and the README said
+  "logged nowhere".
+- Still so, and said in the README: what was read last is part of the status, which anyone here may ask (the platform
+  draws the page from it), as the cloud plugins' is.
+- Tests: `tests/test_who_asks.py` through the library's App (Read again and a build refused to another plugin and to
+  no one, and read from the page; status and present asked by each of them before a read and after: nothing sent; no
+  hook left undeclared); the status reading nothing a minute or a day after a read; a reading dropped for other
+  settings; this machine looked at 30 s apart at most. Each part taken out once fails one of them.
+
 ## 0.2.0 (2026-11-25)
 
 Jenkins in a container (Monday list item 34; service-containers-design §5.2, with the user's answers of 2026-11-25:

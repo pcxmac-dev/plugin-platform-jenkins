@@ -51,9 +51,9 @@ JENKINS = Api(
           "X-Jenkins. Requests authenticating with an API token are exempt from CSRF protection; any other POST sends "
           "the crumb /crumbIssuer/api/json gives, with the session cookie it came with, and the plugin sends it with a "
           "build whenever Jenkins issues one"),
-    limits=("none published: Jenkins' own capacity. The plugin reads at most once every 30 s unless Read again asks "
-            "now (three GETs a read, after one unsigned GET at an address not yet answered as Jenkins, each waiting "
-            "5 s for each socket operation), and 4 MB of an answer at most"),
+    limits=("none published: Jenkins' own capacity. The plugin reads when Read again asks, and after a build (three "
+            "GETs a read, after one unsigned GET at an address not yet answered as Jenkins, each waiting 5 s for each "
+            "socket operation), and 4 MB of an answer at most"),
     costs="nothing: Jenkins is free and open source (the MIT licence)",
     links=(
         Link("Remote access API", _REMOTE, "docs"),

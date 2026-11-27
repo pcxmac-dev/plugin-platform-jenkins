@@ -42,7 +42,7 @@ def flows() -> FakeJenkins:
     """The plugin doing everything it does, against a stand-in: Jenkins read, a job built, a job with parameters built,
     Read again. Every request, as sent."""
     p, j, _ = make()
-    p.status()
+    p.refresh()  # 0.2.1: Read again alone reads
     p.build("app")
     p.build("deploy", "BRANCH=main")
     p.refresh()
@@ -107,7 +107,7 @@ def test_the_changes_are_marked_as_writes_and_none_costs():
 def test_its_facts_say_what_it_learned_and_ask_nothing():
     assert jk.JenkinsPlugin().api_facts() == {}  # nothing read yet, nothing asked
     p, j, _ = make(finders=FakeFinders(system="linux", unit="running", files=("/usr/share/java/jenkins.war",)))
-    p.status()
+    p.refresh()
     before = len(j.asked)
     facts = A.facts_of(p)
     assert len(j.asked) == before

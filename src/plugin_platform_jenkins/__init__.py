@@ -23,8 +23,16 @@ to this machine, and there only once an unsigned first ask was answered as Jenki
 and while every answer since has been; it never prints, logs or returns it. (Where the platform's login keeps it today,
 as one of your user environment variables, every program you start inherits it: a Jenkins started by hand from such an
 environment hands it to its builds, so the page says to start one without it.) Nothing runs on its own: the plugin
-reads when the platform asks, keeps what it read READ_S (the page asks every few seconds; a build, Read again and new
-settings read anew), holds no thread and no process between asks, and forgets what it read when detached.
+holds no thread and no process between asks, and forgets what it read when detached.
+
+Who may ask a read (0.2.1; the review of 2026-11-26, F1; the user, 2026-11-26, for reads made with a key: "Page-only"):
+Read again (`refresh`) is the one hook that reads Jenkins, beside a build, which reads anew what was read before it;
+both are asked only from the plugin's page (PAGE_ONLY_HOOKS). A read sends your API token, and what comes back is what
+Jenkins shows to you (its jobs, its build queue, its nodes). `present` and `status`, which anyone on this machine may
+ask, send Jenkins nothing: they say what Read again found last, or that Jenkins was not read yet, with what this
+machine itself shows (its service or unit, its war file: here.py, which needs no key and no rights, looked at READ_S
+apart at most). Before 0.2.1 the status itself read Jenkins once its 30 s were over, and `refresh` was a read anyone
+could ask, so any program here could have Jenkins asked with your token.
 
     python -m plugin_platform_jenkins status | jobs | build JOB [NAME=value&...]
 """
@@ -48,9 +56,10 @@ from .client import (OK, QUEUED, Answer, Jenkins, JenkinsError, Target, challeng
                      version_of)
 from .listing import ROWS, ago, clock, took
 
-__version__ = "0.2.0"
-READ_S = 30.0  # what was read is kept this long: the platform's page asks every few seconds
-READ_WAIT_S = 60.0  # an ask waits this long for another's read under way: more than a read takes at its GETs' bounds
+__version__ = "0.2.1"
+READ_S = 30.0  # this machine is looked at (here.py) this far apart at most: the platform's page asks every few seconds
+READ_WAIT_S = 60.0  # a read waits this long for another's under way: more than a read takes at its GETs' bounds
+UNREAD = "not read yet (Read again asks it)"  # the summary's end before any read (0.2.1: the status reads nothing)
 PARAMETERS_MOST = 50  # parameters of one build at most
 PARAMETERS_CHARS = 4000  # characters of what is typed for them at most
 WITHHELD = ("the API token goes to another machine over https only, and JENKINS_URL is plain http: it was not sent "
@@ -78,8 +87,9 @@ class Reading:
     what was found installed here, whether Jenkins answered (its X-Jenkins header, or its own refusal of the token) and
     its version, the first GET's status (0: no answer came), why Jenkins was not read ("" when its jobs were), whether
     the token went with it, the jobs, the build queue and the nodes as read (None: not read), what of the last two could
-    not be read, whether Jenkins is getting ready to shut down, and whether this ask was left waiting for another's read
-    (`busy`: READ_WAIT_S)."""
+    not be read, whether Jenkins is getting ready to shut down, whether this ask was left waiting for another's read
+    (`busy`: READ_WAIT_S), and whether it is no read at all (`unread`, 0.2.1: what the status says before Read again
+    was asked, from the settings and this machine alone)."""
 
     at: float
     when: float
@@ -96,6 +106,7 @@ class Reading:
     problems: tuple = ()
     quieting: bool = False
     busy: bool = False
+    unread: bool = False
 
     @property
     def read(self) -> bool:
@@ -105,14 +116,16 @@ class Reading:
 
 class _Runtime:
     """What the plugin keeps while it lives, shared by its copies (the registry hands out a shallow one): the last
-    reading, what its requests came to (for api_facts), how the last build met Jenkins' CSRF protection, and the
-    address Jenkins answered an unsigned ask at with the version it said (`jenkins`; ("", "") for none): the token goes
-    there while every answer since has carried X-Jenkins."""
+    reading, what this machine was last seen to show and when (`here`, kept READ_S), what its requests came to (for
+    api_facts), how the last build met Jenkins' CSRF protection, and the address Jenkins answered an unsigned ask at
+    with the version it said (`jenkins`; ("", "") for none): the token goes there while every answer since has carried
+    X-Jenkins."""
 
     def __init__(self):
         self.lock = threading.Lock()
-        self.reading_lock = threading.Lock()  # one read at a time: a second asker waits (READ_WAIT_S), then takes it
+        self.reading_lock = threading.Lock()  # one read at a time: a second one waits (READ_WAIT_S), then says so
         self.reading: Reading | None = None
+        self.here: tuple[float, here.Found | None] = (0.0, None)
         self.seen = {"requests": 0, "failed": 0, "status": 0, "at": 0.0, "seconds": 0.0, "error": ""}
         self.crumb = ""
         self.jenkins = ("", "")
@@ -162,19 +175,24 @@ class JenkinsPlugin(ContainedService):
     SECTION = "ci"  # drawn under the platform's Continuous Integration plugins (Machine's until a platform draws it)
     HOOKS = (*ContainedService.HOOKS, "refresh", "build", "unlock")
     SYSTEMS = ("linux", "windows")  # its recipe's images (recipe.PINS)
-    READ_HOOKS = ("refresh",)  # what it says of the interface it shares (the Internal API tab, liminal-libs 1.63.0)
     # a build runs whatever its job says, as JENKINS_USER: asked from the platform's page alone, where you confirm it,
-    # never by another plugin (liminal-libs 1.66.0's apps/asking.py; the command line calls it itself)
-    PAGE_ONLY_HOOKS = ("build", "unlock")  # with the base's five service changes (they add up)
+    # never by another plugin (liminal-libs 1.66.0's apps/asking.py; the command line calls it itself).
+    # 0.2.1 (the review of 2026-11-26, F1; the user, 2026-11-26, for reads made with a key: "Page-only"): Read again
+    # too, the one hook that reads Jenkins with your API token. Another plugin's ask and an ask that names no one are
+    # refused, and liminal-platform asks its login whether you are at the page. It was a read anyone here could ask
+    # (READ_HOOKS). `present` and `status` stay anyone's (MachinePlugin's reads) and ask Jenkins nothing.
+    PAGE_ONLY_HOOKS = ("build", "unlock", "refresh")  # with the base's five service changes (they add up)
     INTERNAL_NOTES = (
         "A build is asked from its page alone (PAGE_ONLY_HOOKS), once you confirmed it there: another plugin's ask of "
         "it is refused, since a job runs whatever it says as JENKINS_USER.",
         "The API token goes to JENKINS_URL alone, over https or on this machine, and only once an unsigned ask there "
         "was answered as Jenkins answers (X-Jenkins); no answer, table or log holds it.",
-        "Jenkins is read at most once every 30 s (Read again, a build and new settings read anew): three GETs of its "
-        "JSON API, after one unsigned GET at an address not yet answered as Jenkins; 200 rows of a list at most.",
+        "Jenkins is read when you ask Read again from its page, and after a build asked there: three GETs of its JSON "
+        "API, after one unsigned GET at an address not yet answered as Jenkins; 200 rows of a list at most. Its status "
+        "and present ask Jenkins nothing: they say what was read last, and what this machine shows.",
         "Its container is asked of a container plugin's plans alone (hosting, service_plan, apply_plan, service_work): "
-        "Install…, every change and Unlock… are its page's alone; the unlock password is shown once and kept nowhere.",
+        "Install…, every change and Unlock… are its page's alone; the unlock password is shown once and kept nowhere "
+        "by this plugin (Jenkins prints it in its own log when it first starts).",
     )
     keys = settings.KEYS  # its settings, kept through the platform's login
 
@@ -208,24 +226,29 @@ class JenkinsPlugin(ContainedService):
         except Exception as e:  # noqa: BLE001 - what cannot be looked at is said, never raised
             return here.Found(why=f"this machine could not be looked at: {type(e).__name__}")
 
-    def _read(self, fresh: bool = False) -> Reading:
-        """Jenkins as read, kept READ_S (`fresh`: read now). One read at a time: an ask that finds another's under way
-        waits for it READ_WAIT_S at most (an answer's status line and headers have no bound of their own: client.py),
-        then answers with what was read last (not when `fresh`), else that Jenkins is being read."""
+    def _here(self) -> here.Found:
+        """What this machine shows of Jenkins (here.py: no key, no rights, and Jenkins asked nothing), looked at READ_S
+        apart at most: the page asks every few seconds, and on Linux a look runs systemctl."""
+        with self._rt.lock:
+            at, found = self._rt.here
+        if found is not None and self._clock() - at < READ_S:
+            return found
+        found = self._found()
+        with self._rt.lock:
+            self._rt.here = (self._clock(), found)
+        return found
+
+    def _read(self) -> Reading:
+        """Jenkins read now, and kept: asked by Read again, and by a build for what was read before it, never by the
+        status (0.2.1). One read at a time: a read that finds another's under way waits for it READ_WAIT_S at most (an
+        answer's status line and headers have no bound of their own: client.py), then says that Jenkins is being read
+        and keeps nothing."""
         if not self._rt.reading_lock.acquire(timeout=READ_WAIT_S):
-            with self._rt.lock:
-                kept = self._rt.reading
-            if kept is not None and not fresh:
-                return kept
             target = self._settings()
             return self._reading(target, self._found(), None, busy=True,
                                  why=(f"another ask of Jenkins at {target.base or settings.URL} has waited more than "
                                       f"{READ_WAIT_S:g} s for its answer: what answers there answers too slowly"))
         try:
-            with self._rt.lock:
-                kept = self._rt.reading
-            if kept is not None and not fresh and self._clock() - kept.at < READ_S:
-                return kept
             reading = self._look(self._settings(), self._found())
             with self._rt.lock:
                 self._rt.reading = reading
@@ -233,11 +256,30 @@ class JenkinsPlugin(ContainedService):
         finally:
             self._rt.reading_lock.release()
 
+    def _kept(self, target: Target | None = None) -> Reading | None:
+        """What Read again found last, while the settings still name the address, the user and the token it was read
+        with (`target`: the settings when the caller has read them; the login is asked, never Jenkins): other settings
+        drop it."""
+        with self._rt.lock:
+            r = self._rt.reading
+        if r is None:
+            return None
+        return r if r.target == (target if target is not None else self._settings()) else None
+
+    def _shown(self) -> Reading:
+        """What the page shows, asking Jenkins nothing (0.2.1): what Read again found last, else that Jenkins was not
+        read yet, with the settings as they are and what this machine shows."""
+        target = self._settings()
+        kept = self._kept(target)
+        return kept if kept is not None else self._reading(target, self._here(), None, unread=True)
+
     def _forget(self) -> None:
-        """What was read goes, and the hold on its address with it: the next ask reads anew, unsigned first."""
+        """What was read goes, with the hold on its address and what this machine was seen to show: the next Read
+        again reads anew, unsigned first."""
         with self._rt.lock:
             self._rt.reading = None
             self._rt.jenkins = ("", "")
+            self._rt.here = (0.0, None)
 
     def _vouched(self, base: str) -> str:
         """The version Jenkins said at `base`, while it is held to answer there (_Runtime.jenkins); "" when it is not,
@@ -350,27 +392,30 @@ class JenkinsPlugin(ContainedService):
 
     # -- the hooks -----------------------------------------------------------------------------------------------------
     def present(self) -> bool:
-        """Whether Jenkins is here: installed on this machine (its service or unit, its war file) or answering at its
-        address, as last read (kept READ_S)."""
+        """Whether Jenkins is here: installed on this machine (its service or unit, its war file), placed in a
+        container, or answering at its address when Read again last asked. It asks Jenkins nothing (0.2.1)."""
         try:
-            r = self._read()
+            r = self._shown()
         except Exception:  # noqa: BLE001 - one that cannot say is not there
             return False
         return r.found.installed or r.answered or self.service_present()
 
     def status(self) -> dict:
-        """What Jenkins is here and how it does, for the platform's page: installed here or not, its service's state,
-        its address and version, whether you are signed in, and once it answers to you its jobs (each with Build…), its
-        build queue and its nodes; how to install it when it is not here. A failure is said in words, never raised."""
+        """What Jenkins is here and how it does, for the platform's page, as Read again found it last: installed here
+        or not, its service's state, its address and version, whether you are signed in, and once it answered to you
+        its jobs (each with Build…), its build queue and its nodes; how to install it when it is not here. It asks
+        Jenkins nothing (0.2.1: anyone on this machine may ask a status, so it reads nothing with your token): before
+        any read it says so, with what this machine shows. A failure is said in words, never raised."""
         try:
-            return self._page(self._read())
+            return self._page(self._shown())
         except Exception as e:  # noqa: BLE001 - a page that cannot be made says why
             return {"present": False, "summary": "Jenkins could not be read", "valid": False,
                     "why": f"the plugin failed: {type(e).__name__}", "tables": [], "forms": []}
 
     def refresh(self) -> dict:
-        """Jenkins read again now (what was read is kept READ_S otherwise)."""
-        r = self._read(fresh=True)
+        """Jenkins read now: asked only from its page (PAGE_ONLY_HOOKS), and beside a build the one hook that reads.
+        What the status shows until the next."""
+        r = self._read()
         base = r.target.base or settings.URL
         if r.read:
             said = f"{self._named(r)} read at {base} now: {plural(len(r.jobs), 'job')}"
@@ -417,11 +462,11 @@ class JenkinsPlugin(ContainedService):
                 if j.unmarked:
                     self._doubt()
         except JenkinsError:
-            self._forget()
+            self._again(lost=True)
             raise
         with self._rt.lock:
             self._rt.crumb = crumb
-            self._rt.reading = None  # the queue changed: read anew at the page's next ask
+        self._again()  # the queue changed
         lines = [f"at {target.base}" + (f", as {target.user}" if j.signed else ", as no one (no token set)")]
         if known:
             typed = [k for k, _ in given]
@@ -437,6 +482,23 @@ class JenkinsPlugin(ContainedService):
             return {"said": f"the same build of {name} already waits in the queue{number}: Jenkins queued no second "
                             "one", "ok": True, "lines": lines}
         return {"said": f"a build of {name} is queued{number}", "ok": True, "lines": lines}
+
+    def _again(self, lost: bool = False) -> None:
+        """After a build: what was read before it is not how Jenkins is now, so it goes (`lost`: the build failed, and
+        the hold on its address goes with it), and where Jenkins had been read it is read anew, for the page that
+        showed it and asked the build (its status reads nothing, 0.2.1). A read that cannot be made leaves Jenkins not
+        read (Read again asks it), and is never raised into the build's answer. A build asked where nothing was read
+        (the command line's) reads nothing after it."""
+        with self._rt.lock:
+            had, self._rt.reading = self._rt.reading is not None, None
+        if lost:
+            self._forget()
+        if not had:
+            return
+        try:
+            self._read()
+        except Exception:  # noqa: BLE001 - the build was asked: its answer is said whatever the read after it does
+            pass
 
     def _asked(self, j: Jenkins, path: str, name: str, given: list) -> tuple[Answer, str, list]:
         """The job looked at, then its build asked: (Jenkins' answer, the crumb in words, the job's parameters'
@@ -511,7 +573,8 @@ class JenkinsPlugin(ContainedService):
 
     def unlock(self, name="ci") -> dict:
         """The password that unlocks Jenkins' setup wizard, read from its container's home and shown once, from its
-        page alone: never kept, logged or said again (Jenkins deletes the file when its setup ends)."""
+        page alone: never kept, logged or said again by this plugin (Jenkins itself prints it in its own log when it
+        first starts, and deletes the file when its setup ends)."""
         if asking.asker() != asking.PAGE:
             raise Refusal(f"jenkins's unlock is yours, from its page alone: {asking.asker() or 'no one'} asked it")
         sid = self._sid(name)
@@ -530,8 +593,8 @@ class JenkinsPlugin(ContainedService):
                 "lines": [text]}
 
     def settings_changed(self) -> None:
-        """Its settings were just entered (the platform's Settings…, kept through the login): read anew at once, the
-        address asked unsigned first."""
+        """Its settings were just entered (the platform's Settings…, kept through the login): what was read before
+        them is forgotten (0.2.1: Read again reads anew, the address asked unsigned first)."""
         self._forget()
 
     def detach(self) -> None:
@@ -539,6 +602,7 @@ class JenkinsPlugin(ContainedService):
         running."""
         with self._rt.lock:
             self._rt.reading = None
+            self._rt.here = (0.0, None)
             self._rt.crumb = ""
             self._rt.jenkins = ("", "")
             self._rt.seen = {"requests": 0, "failed": 0, "status": 0, "at": 0.0, "seconds": 0.0, "error": ""}
@@ -546,15 +610,17 @@ class JenkinsPlugin(ContainedService):
 
     def api_facts(self) -> dict:
         """What it learned of its APIs while it ran, asking nothing (plugin API 2.2): Jenkins' address, version and
-        whether you were signed in, as last read; its requests and their last answer; whether its CSRF protection
-        issued a crumb at the last build; and what the last read found installed here. Nothing read yet: {}."""
+        whether you were signed in, as last read (while the settings still name the address, the user and the token
+        it was read with); its requests and their last answer; whether its CSRF protection issued a crumb at the last
+        build; and what the last read found installed here. Nothing read yet: {}."""
         with self._rt.lock:
-            r, seen, crumb = self._rt.reading, dict(self._rt.seen), self._rt.crumb
+            seen, crumb = dict(self._rt.seen), self._rt.crumb
+        r = self._kept()
         out: dict[str, dict[str, str]] = {}
         facts: dict[str, str] = {}
         if r is not None:
             facts["Address"] = r.target.base or "none: " + (r.target.problems[0] if r.target.problems else "")
-            facts["Read"] = f"{wall_clock(r.when)} (kept {READ_S:g} s)"
+            facts["Read"] = f"{wall_clock(r.when)} (Read again reads anew)"
             if r.version:
                 facts["Version"] = f"{r.version} (its X-Jenkins header)"
             facts["Signed in"] = self._signed(r)
@@ -595,13 +661,14 @@ class JenkinsPlugin(ContainedService):
                                  "fields": [{"name": "name", "label": "Service", "type": "fixed",
                                              "value": self.SERVICE}],
                                  "confirm": {"title": "Show the unlock password of {name}?",
-                                             "words": "Shown once, here: it is kept nowhere, logged nowhere, and "
-                                                      "Jenkins deletes it when its setup ends.", "yes": "Show it"}})
+                                             "words": "Shown once, here: this plugin keeps it nowhere and logs "
+                                                      "it nowhere. Jenkins itself prints it in its own log when it "
+                                                      "first starts, and deletes its file when its setup ends.",
+                                             "yes": "Show it"}})
             if self.service_present():
                 out.setdefault("actions", []).append({"form": "unlock", "title": "Unlock…",
                                        "note": "the password that opens Jenkins' setup wizard, shown once"})
-        out["actions"] = [{"hook": "refresh", "args": [], "title": "Read again",
-                           "note": f"asks Jenkins again now (what was read is kept {READ_S:g} s)"},
+        out["actions"] = [{"hook": "refresh", "args": [], "title": "Read again", "note": "asks Jenkins now"},
                           *out.get("actions", [])]
         if problem:
             out["problem"] = problem
@@ -618,8 +685,8 @@ class JenkinsPlugin(ContainedService):
         noted = list(t.problems)
         if not t.base:
             return f"{settings.URL} is not an address Jenkins is asked at", t.problems[0], ""
-        if r.busy:
-            return f"Jenkins at {t.base} is being read", "; ".join([r.why] + noted), ""
+        if r.unread:  # 0.2.1: nothing asked Jenkins yet, which is no trouble; what is wrong with the settings is said
+            return f"Jenkins at {t.base}: {UNREAD}", "; ".join(noted), ""
         if not r.answered:
             if r.status == 503:  # Jenkins' own page while it loads, which carries no X-Jenkins: no other port to try
                 return (f"Jenkins at {t.base} is starting or restarting (HTTP 503)",
@@ -765,10 +832,13 @@ class JenkinsPlugin(ContainedService):
             online = sum(1 for x in n.nodes if not x.offline)
             out["nodes"] = f"{online} of {len(n.nodes)} online" + (
                 f" · {n.busy} of {n.total} executors busy" if n.busy is not None and n.total is not None else "")
-        out["readAt"] = f"{wall_clock(r.when)} (kept {READ_S:g} s; Read again asks now)"
+        out["readAt"] = f"{'not yet' if r.unread else wall_clock(r.when)} (Read again asks Jenkins now)"
         return out
 
     def _tables(self, r: Reading) -> list[dict]:
+        if r.unread and r.target.base:
+            return [{"title": "Jobs", "note": f"at {r.target.base}", "columns": [{"title": "Job"}], "rows": [],
+                     "empty": "Not read yet: Read again asks Jenkins."}]
         if not r.answered:
             return []
         on = f"at {r.target.base}"

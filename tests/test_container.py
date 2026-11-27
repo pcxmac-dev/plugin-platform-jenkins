@@ -134,6 +134,9 @@ def test_its_page_offers_its_container_where_it_is_attached(tmp_path):
     titles = [t["title"] for t in s["tables"]]
     assert "Run Jenkins in a container" in titles and s["valid"] is True
     assert {f["id"] for f in s["forms"]} >= {"install", "unlock", "stop", "carry"}
+    words = next(f for f in s["forms"] if f["id"] == "unlock")["confirm"]["words"]
+    # 0.2.1 (the review's F2): the plugin logs it nowhere, but Jenkins prints it in its own log, and the form says so
+    assert "logged nowhere" not in words and "Jenkins itself prints it in its own log when it first starts" in words
     assert p.SECTION == "ci" and p.LAN_FIRST is True and p.NEEDS_LOOPBACK is True
     install(w)
     assert p.present() is True and any(a.get("form") == "unlock" for a in p.status()["actions"])

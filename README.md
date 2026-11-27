@@ -2,7 +2,8 @@
 
 0.2.0 (liminal-libs 1.94.0's ContainedService): Jenkins runs only as containers, each change a plan of the container
 plugin's that you approve on the page. Install… puts Jenkins' controller (and, once `JENKINS_AGENT_SECRET` is set, an
-inbound agent) in containers through the container plugin you pick; Unlock… shows its setup wizard's password once.
+inbound agent) in containers through the container plugin you pick; Unlock… shows its setup wizard's password once
+(this plugin keeps and logs it nowhere; Jenkins itself prints it in its own log when it first starts).
 The native install steps below describe a Jenkins of your own, which is still found and read; this plugin installs
 nothing natively.
 
@@ -57,9 +58,35 @@ until then).
   paused, masked, failed or restarting after a failure; another port when it runs).
 
 It is valid while Jenkins answers at its address (signed in or not); not valid, the page shows why and, when Jenkins is
-not installed here, how to install it. Nothing runs on its own: the plugin reads when the platform asks, keeps what it
-read 30 s (a build, Read again and new settings read anew), holds no thread and no process between asks, and forgets
-what it read when detached.
+not installed here, how to install it. Nothing runs on its own: the plugin holds no thread and no process between asks,
+and forgets what it read when detached. Since 0.2.1 it reads Jenkins only when you ask Read again on its page, or a
+build there (Who may ask, next).
+
+## Who may ask
+
+Since 0.2.1 (the review of 2026-11-26, F1; the user's "Page-only" for reads made with a key): **Read again**
+(`refresh`) is the one hook that reads Jenkins, beside a build, which reads anew what was read before it. Both are
+asked only from the plugin's page (`PAGE_ONLY_HOOKS`): another plugin's ask and an ask that names no one are refused,
+and liminal-platform asks its login whether you are at the page. A read sends your API token, and what comes back is
+what Jenkins shows to you: its jobs, its build queue, its nodes. `present` and `status`, which anyone on this machine
+may ask, send Jenkins nothing: the status says what Read again found last, and when, or that Jenkins was not read yet.
+
+What follows from it:
+
+- Nothing is read until you ask: the plugin reads nothing on its own, and what its page shows is as old as its "read
+  at" says. (Before 0.2.1 the status read again once 30 s were over, for whoever asked it.)
+- Before any read the page still says what this machine itself shows (its service or unit and its state, its war
+  file: no key and no rights are needed for that look, which is made 30 s apart at most), where Jenkins would be asked
+  and as whom, and what is wrong with the settings.
+- After a build asked on the page, queued or failed, Jenkins is read anew by the build itself, so the page shows
+  the queue as it is then; when that read cannot be made, the page says not read yet rather than what it showed
+  before the build.
+- A reading is dropped once the settings name another address, user or token (the login is asked, never Jenkins),
+  and forgotten when the platform's Settings… kept its settings and after each step of its container.
+- What was read last is still part of the status, which anyone here may ask (the platform draws the plugin's page from
+  it): Jenkins' version, your user name and the three tables as Read again last found them, as the cloud plugins'
+  statuses carry what their page read.
+- From the command line, `status` and `jobs` read first: the command typed is the ask.
 
 ## Its settings
 
@@ -123,10 +150,11 @@ on the cards still answers.
 
 ## Its hooks
 
-`present` (installed here or answering), `status` (the summary, the facts, `tables`, `forms`, `actions`), `refresh()`
-(Jenkins read again now: a read, its READ_HOOKS) and `build(job, parameters, at)` (a change, asked from its page alone,
-its `PAGE_ONLY_HOOKS`, once confirmed there; `at` is where and as whom the page named). Needs liminal-libs 1.66.0 or
-later, which holds an ask to `PAGE_ONLY_HOOKS`.
+`present` (installed here, placed in a container, or answering when last read) and `status` (the summary, the facts,
+`tables`, `forms`, `actions`, as last read), which ask Jenkins nothing; `refresh()` (Jenkins read now: asked from its
+page alone since 0.2.1, its `PAGE_ONLY_HOOKS`) and `build(job, parameters, at)` (a change, asked from its page alone,
+once confirmed there; `at` is where and as whom the page named). Needs liminal-libs 1.66.0 or later, which holds an ask
+to `PAGE_ONLY_HOOKS`.
 
 ## From the command line
 
@@ -137,7 +165,8 @@ python -m plugin_platform_jenkins build app
 python -m plugin_platform_jenkins build deploy "BRANCH=main&DRY_RUN=true"
 ```
 
-The settings are this shell's environment variables there; typing `build` is its confirmation.
+The settings are this shell's environment variables there; typing `build` is its confirmation, and `status` and
+`jobs` read Jenkins before they print (0.2.1).
 
 ## Not in this release
 

@@ -51,21 +51,24 @@ def test_its_hooks_are_the_machine_kinds_and_its_own():
     p = module.MACHINE
     assert set(p.interface()["hooks"]) == {"present", "status", "refresh", "build", "unlock"} | {"hosts", "service_install", "service_change", "service_carry", "service_log", "service_forget"}
     assert p.HOOKS[-3:] == ("refresh", "build", "unlock")
-    assert set(internal.declared(p, "READ_HOOKS")) >= {"refresh", "hosts", "service_log"}
+    assert set(internal.declared(p, "READ_HOOKS")) >= {"hosts", "service_log"}
+    assert "refresh" not in internal.declared(p, "READ_HOOKS")  # 0.2.1: its page's alone (test_who_asks.py)
     assert not any(h in p.interface()["hooks"] for h in ("setup", "run", "instances", "scan", "settings"))
 
 
 def test_its_build_is_asked_from_its_page_alone():
     """A build runs whatever its job says, as JENKINS_USER: only the platform's page asks it, where you confirm it
-    (PAGE_ONLY_HOOKS, liminal-libs 1.66.0); another plugin's ask, or one that names no asker, is refused. Its reads
-    stay open to every asker. The command line calls the hook itself, through no app."""
+    (PAGE_ONLY_HOOKS, liminal-libs 1.66.0); another plugin's ask, or one that names no asker, is refused. So is Read
+    again since 0.2.1, the one that reads Jenkins with your token (test_who_asks.py); its status and present, which ask
+    Jenkins nothing, stay open to every asker. The command line calls the hook itself, through no app."""
     p = module.MACHINE
-    assert set(internal.page_only(p)) == {"build", "unlock"} | ({"hosts", "service_install", "service_change", "service_carry", "service_log", "service_forget"} - {"hosts"})
+    assert set(internal.page_only(p)) == {"build", "unlock", "refresh"} | ({"hosts", "service_install", "service_change", "service_carry", "service_log", "service_forget"} - {"hosts"})
     assert internal.plugin_only(p) == ()
     assert asking.refusal(p, "build", asking.PAGE) == ""
     assert "never by another plugin: other asked it" in asking.refusal(p, "build", "other")
     assert asking.refusal(p, "build", None) and asking.refusal(p, "build", "mcp")
-    assert all(asking.refusal(p, hook, "other") == "" for hook in ("present", "status", "refresh"))
+    assert all(asking.refusal(p, hook, "other") == "" for hook in ("present", "status"))
+    assert asking.refusal(p, "refresh", "other") and asking.refusal(p, "refresh", asking.PAGE) == ""
     with asking.asking("other"), pytest.raises(asking.AskRefused) as refused:
         asking.check(p, "build")
     assert refused.value.status == 403 and refused.value.hook == "build"
@@ -81,7 +84,7 @@ def test_what_it_says_of_its_interface_is_sound():
 
 
 def test_its_version_and_floor_are_pyprojects():
-    assert re.search(r'^version = "([^"]+)"', PYPROJECT, re.M).group(1) == module.__version__ == "0.2.0"
+    assert re.search(r'^version = "([^"]+)"', PYPROJECT, re.M).group(1) == module.__version__ == "0.2.1"
     floor = re.search(r'"liminal-libs>=([0-9.]+)"', PYPROJECT).group(1)
     assert floor == "1.95.0"  # ContainedService (1.94.0), and its agent's secret handed over (1.95.0's fix)
     have = tuple(int(x) for x in liminal_libs.__version__.split(".")[:3])

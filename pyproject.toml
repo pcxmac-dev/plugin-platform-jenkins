@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "plugin-platform-jenkins"
-version = "0.2.0"  # the plugin's own release (CHANGELOG.md); the platform shows it on the plugin's page
+version = "0.2.1"  # the plugin's own release (CHANGELOG.md); the platform shows it on the plugin's page
 description = "Jenkins for Liminal: whether it is installed here or answers at its address, its version, its jobs, build queue and nodes, and a job's build once the platform's page confirms it."
 readme = "README.md"
 requires-python = ">=3.10"
