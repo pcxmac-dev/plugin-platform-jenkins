@@ -16,7 +16,7 @@ from liminal_libs import internal  # noqa: E402 - after the skip, as each of the
 from liminal_libs.apps import App, asking  # noqa: E402
 from liminal_libs.machines import standins  # noqa: E402
 from liminal_libs.machines.plugin import MachinePlugin  # noqa: E402
-from plugin_platform_jenkins import MACHINE, UNREAD, JenkinsPlugin  # noqa: E402
+from plugin_platform_jenkins import MACHINE, SHOWN, TROUBLE, UNREAD, JenkinsPlugin  # noqa: E402
 from stand_ins import BASE, NOW, TOKEN, USER, WAR, Clock, FakeFinders, FakeJenkins, basic  # noqa: E402
 
 OPEN_READS = ("present", "status")  # the contract's own two: anyone's, and they ask Jenkins nothing
@@ -96,8 +96,9 @@ def test_another_plugin_or_no_one_cannot_have_jenkins_asked_and_the_page_can(att
     assert said["ok"] and said["said"] == f"Jenkins 2.580.2 read at {BASE} now: 5 jobs"
     asked = len(web.asked)
     assert asked == 4 and web.asked[-1][2]["Authorization"] == basic(USER, TOKEN)
-    for ask in (neighbour.wants, app.on_its_own, app.from_page):  # what the page read last, and still nothing asked
-        assert ask("status")["signedIn"] == "as alice" and ask("present") is True
+    for ask in (neighbour.wants, app.on_its_own, app.from_page):  # still nothing asked; the page alone sees it
+        assert ask("status").get("signedIn") == ("as alice" if ask == app.from_page else None)
+        assert ask("present") is True
     assert len(web.asked) == asked
 
 
@@ -114,7 +115,83 @@ def test_a_build_asked_from_the_page_reads_anew_and_no_one_else_has_it_asked(att
     assert len(web.asked) == asked and web.built == []
     assert app.from_page("build", "app")["said"] == "a build of app is queued (queue item 101)"
     assert [m for m, _ in web.paths()[asked:]] == ["GET", "GET", "POST", "GET", "GET", "GET"]
-    assert neighbour.wants("status")["signedIn"] == "as alice" and len(web.asked) == asked + 6
+    assert app.from_page("status")["signedIn"] == "as alice" and len(web.asked) == asked + 6
+    assert "signedIn" not in neighbour.wants("status")  # what was read is the page's alone (0.2.1)
+
+
+SAME = ("present", "valid", "why", "address", "installed", "readAt", "actions", "onOpen")  # the page's, in the plain view
+READ = ("2.580.2", "alice", "app (Freestyle", "deploy", "Build a job", "executors busy")  # what Jenkins answered
+READ_TABLES = ("Jobs", "Build queue", "Nodes")
+
+
+def facts_of(plugin, who):
+    """Its facts as `who` is given them (the platform reads them under the asker of its page's draw)."""
+    with asking.asking(who):
+        return plugin.api_facts()
+
+
+def test_what_it_read_is_shown_to_its_page_alone(attached):
+    """0.2.1 (the user, 2026-11-27: "Their read tables are shown only to the signed-in page"): once Jenkins answered,
+    the status of every asker but the page is the plain view: its address, what this machine shows, when it read,
+    `present`, `valid` and `why` as the page's, its container's own tables and forms, and nothing Jenkins answered (not
+    its version, who is signed in, a job, a count, the Build… form or its words); its facts the same. Before a read the
+    views are one."""
+    app, plugin, neighbour, web = attached
+    views = [ask("status") for ask in (app.from_page, neighbour.wants, app.on_its_own)]
+    assert views[0] == views[1] == views[2] and views[0]["summary"] == NOT_READ  # nothing read: one view
+    app.from_page("refresh")
+    page = app.from_page("status")
+    assert page["version"] == "2.580.2" and page["signedIn"] == "as alice" and page["tables"][0]["rows"]
+    assert any(f["id"] == "build" for f in page["forms"]) and "alice" in str(facts_of(plugin, asking.PAGE))
+    for ask, who in ((neighbour.wants, "neighbour"), (app.on_its_own, None)):
+        plain = ask("status")
+        assert {k: plain.get(k) for k in SAME} == {k: page.get(k) for k in SAME}
+        assert plain["summary"] == f"Jenkins at {BASE}: what Read again found is {SHOWN}" and "problem" not in plain
+        assert not {"version", "signedIn", "jobs", "queue", "nodes"} & set(plain)
+        read = [t for t in plain["tables"] if t["title"] in READ_TABLES]
+        assert len(read) == 3 and all(t["rows"] == [] and t["empty"] == f"What it read is {SHOWN}." and
+                                      "actions" not in t and t["note"] == f"at {BASE}" for t in read)
+        assert [t for t in plain["tables"] if t["title"] not in READ_TABLES] == [
+            t for t in page["tables"] if t["title"] not in READ_TABLES]  # its container's own
+        assert [f for f in plain["forms"]] == [f for f in page["forms"] if f["id"] != "build"]
+        said = facts_of(plugin, who)
+        for word in READ:
+            assert word not in str(plain) and word not in str(said), word
+        assert "Requests" in str(said) and "Signed in" not in str(said) and "Version" not in str(said)
+
+
+def test_a_refused_token_is_said_to_anyone_but_in_jenkins_words_to_its_page_alone(attached):
+    app, plugin, neighbour, web = attached
+    web.token = "another"  # Jenkins refuses the token set
+    app.from_page("refresh")
+    page, plain = app.from_page("status"), neighbour.wants("status")
+    assert page["problem"] and plain["problem"] == TROUBLE and page["problem"] not in str(plain)
+    assert plain["valid"] is page["valid"] and plain["why"] == page["why"] and plain["present"] is page["present"]
+
+
+def test_its_page_reads_it_as_it_opens(attached):
+    """0.2.1 (the user, 2026-11-27: "read when you open their page, signed in (the page asks once)"): its status
+    names Read again as the hook its page asks once as a person signed in opens it (liminal-platform 0.42.2 gives it to
+    that page alone, and asks it as every hook is asked)."""
+    app, plugin, neighbour, web = attached
+    assert app.from_page("status")["onOpen"] == {"hook": "refresh"}
+    assert "refresh" in internal.page_only(MACHINE) and web.asked == []  # naming it reads nothing
+
+
+def test_its_command_line_prints_the_page_s_view(attached, capsys):
+    """The command typed is the page's ask (a shell names no one): `status` and `jobs` print what the page is given."""
+    import json
+
+    import plugin_platform_jenkins.__main__ as cli
+
+    app, plugin, neighbour, web = attached
+    real, cli.MACHINE = cli.MACHINE, plugin
+    try:
+        assert asking.asker() is None and cli.main(["status"]) == 0
+        assert json.loads(capsys.readouterr().out)["version"] == "2.580.2"
+        assert cli.main(["jobs"]) == 0 and "  app (Freestyle project)  succeeded" in capsys.readouterr().out
+    finally:
+        cli.MACHINE = real
 
 
 def test_its_own_code_is_not_an_ask(attached):

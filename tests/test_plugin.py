@@ -12,6 +12,7 @@ import json
 import threading
 
 import pytest
+from liminal_libs.apps import asking
 
 import plugin_platform_jenkins as jk
 import plugin_platform_jenkins.__main__ as cli
@@ -24,6 +25,14 @@ SECRETS = (TOKEN, basic(USER, TOKEN), basic(USER, TOKEN)[6:], CRUMB, SESSION)
 REMOTE = {"JENKINS_URL": "https://ci.example.com", "JENKINS_USER": USER, "JENKINS_TOKEN": TOKEN}
 READ_AGAIN = {"hook": "refresh", "args": [], "title": "Read again", "note": "asks Jenkins now"}
 NOT_READ = f"Jenkins at {BASE}: {UNREAD}"  # the summary before any read
+
+
+@pytest.fixture(autouse=True)
+def as_its_page():
+    """Every test here reads the plugin as its page does (0.2.1: what was read is the page's alone; who is given what
+    is test_who_asks.py's); the command line's test names no one, as a shell does."""
+    with asking.asking(asking.PAGE):
+        yield
 
 
 def shown(p) -> dict:
@@ -693,18 +702,20 @@ def cli_said(p, argv) -> tuple[int, str]:
 
 
 def test_the_command_line(monkeypatch, capsys):
-    p, j, _ = make()
-    monkeypatch.setattr(cli, "MACHINE", p)
-    assert cli.main(["status"]) == 0
-    out = capsys.readouterr().out
-    assert json.loads(out)["version"] == "2.580.2" and TOKEN not in out
-    assert len(j.asked) == 4  # the command typed is the ask: the command line reads, then says (0.2.1)
-    assert cli.main(["jobs"]) == 0
-    out = capsys.readouterr().out
-    assert "  app (Freestyle project)  succeeded  #42 (succeeded)" in out and len(j.asked) == 7  # read anew
-    q, asked_of_q, _ = make()  # `jobs` alone, where nothing was read before: it reads first too
-    code, said = cli_said(q, ["jobs"])
-    assert code == 0 and "  app (Freestyle project)  succeeded  #42 (succeeded)" in said and len(asked_of_q.asked) == 4
-    assert cli.main(["build", "app"]) == 0 and "a build of app is queued" in capsys.readouterr().out
-    assert cli.main(["build", "nope"]) == 1 and "refused: Jenkins at" in capsys.readouterr().err
-    assert cli.main(["what"]) == 2 and "python -m plugin_platform_jenkins" in capsys.readouterr().err
+    with asking.asking(None):  # a shell names no one: the command typed is the ask, and it prints the page's view
+        p, j, _ = make()
+        monkeypatch.setattr(cli, "MACHINE", p)
+        assert cli.main(["status"]) == 0
+        out = capsys.readouterr().out
+        assert json.loads(out)["version"] == "2.580.2" and TOKEN not in out
+        assert len(j.asked) == 4  # the command typed is the ask: the command line reads, then says (0.2.1)
+        assert cli.main(["jobs"]) == 0
+        out = capsys.readouterr().out
+        assert "  app (Freestyle project)  succeeded  #42 (succeeded)" in out and len(j.asked) == 7  # read anew
+        q, asked_of_q, _ = make()  # `jobs` alone, where nothing was read before: it reads first too
+        code, said = cli_said(q, ["jobs"])
+        assert code == 0 and "  app (Freestyle project)  succeeded  #42 (succeeded)" in said
+        assert len(asked_of_q.asked) == 4
+        assert cli.main(["build", "app"]) == 0 and "a build of app is queued" in capsys.readouterr().out
+        assert cli.main(["build", "nope"]) == 1 and "refused: Jenkins at" in capsys.readouterr().err
+        assert cli.main(["what"]) == 2 and "python -m plugin_platform_jenkins" in capsys.readouterr().err

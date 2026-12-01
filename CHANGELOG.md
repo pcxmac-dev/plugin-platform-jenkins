@@ -26,12 +26,24 @@ anyone who asked. The user's decision of 2026-11-26 for reads made with a key: "
 - **Unlock…'s words corrected** (the same review, F2): the password is kept and logged nowhere by this plugin, but
   Jenkins itself prints it in its own log when it first starts. The form, the hook's words and the README said
   "logged nowhere".
-- Still so, and said in the README: what was read last is part of the status, which anyone here may ask (the platform
-  draws the page from it), as the cloud plugins' is.
 - Tests: `tests/test_who_asks.py` through the library's App (Read again and a build refused to another plugin and to
   no one, and read from the page; status and present asked by each of them before a read and after: nothing sent; no
   hook left undeclared); the status reading nothing a minute or a day after a read; a reading dropped for other
   settings; this machine looked at 30 s apart at most. Each part taken out once fails one of them.
+- Then the user's answers of 2026-11-27 (the review's second pass, 2026-11-30). **What was read is the page's
+  alone** ("Their read tables are shown only to the signed-in page"; until then what was read last was part of every
+  status): once Jenkins answered, the status carries its version, whether you are signed in, the jobs, queue and
+  nodes, the Build… form and Jenkins' words only when it is asked as the page, which liminal-platform 0.42.2 does for
+  a person its login shows signed in. Any other asker is given the plain view: its address, what this machine shows,
+  when it read, `present`, `valid` and `why` as the page's (the platform attaches and lets go by the last status it
+  read, whoever asked), its container's own tables and forms, the three tables without rows, a problem said without
+  Jenkins' words; its API facts the same (no version, no user, no trouble's words, no crumb). Before a read, and while
+  nothing answers, the two are one. **Its page reads Jenkins as you open it** ("read when you open their page, signed
+  in (the page asks once)"): the status names Read again as its `onOpen`. The command line's `status` and `jobs` print
+  the page's view. On a platform before 0.42.2 every status is asked as no one: its page shows the plain view and
+  reads nothing as it opens. Tests: `tests/test_who_asks.py` (the page's view and the plain one, before a read and
+  after, by each asker; a refused token; its onOpen; the command line), and `tests/test_plugin.py` reads as the page;
+  each part taken out once fails one of them (14 of 14).
 
 ## 0.2.0 (2026-11-25)
 

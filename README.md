@@ -83,10 +83,20 @@ What follows from it:
   before the build.
 - A reading is dropped once the settings name another address, user or token (the login is asked, never Jenkins),
   and forgotten when the platform's Settings… kept its settings and after each step of its container.
-- What was read last is still part of the status, which anyone here may ask (the platform draws the plugin's page from
-  it): Jenkins' version, your user name and the three tables as Read again last found them, as the cloud plugins'
-  statuses carry what their page read.
-- From the command line, `status` and `jobs` read first: the command typed is the ask.
+- What was read is its page's alone (the user, 2026-11-27: "Their read tables are shown only to the signed-in page").
+  Once Jenkins answered, the status carries its version, whether you are signed in, the jobs, build queue and nodes,
+  the Build… form and Jenkins' own words only when it is asked as the page: liminal-platform 0.42.2 asks so for a
+  person its login shows signed in. Anyone else (another plugin, a program on this machine, a browser no one is signed
+  in at) is given the plain view: its address, what this machine shows of it, when it read, `present`, `valid` and
+  `why` as the page's, its container's own tables and forms (Unlock… among them), and nothing Jenkins answered (the
+  three tables without rows, a problem said without Jenkins' words); its API facts the same (its requests and the last
+  answer's status and time, no version and no user). Before a read, and while nothing answers, the two are one.
+- Its page reads Jenkins as you open it (the user, 2026-11-27: "read when you open their page, signed in (the page
+  asks once)"): the status names Read again as its `onOpen`, which liminal-platform 0.42.2 asks once each time a
+  person signed in opens the page or loads it again.
+- On a platform before 0.42.2 every status is asked as no one: its page shows the plain view, and nothing is read as
+  it opens; Read again reads, and what it found shows once the platform is 0.42.2.
+- From the command line, `status` and `jobs` read first: the command typed is the ask, and they print the page's view.
 
 ## Its settings
 

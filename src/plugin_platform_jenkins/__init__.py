@@ -34,6 +34,16 @@ machine itself shows (its service or unit, its war file: here.py, which needs no
 apart at most). Before 0.2.1 the status itself read Jenkins once its 30 s were over, and `refresh` was a read anyone
 could ask, so any program here could have Jenkins asked with your token.
 
+What it read is the page's alone (0.2.1, the user's answers of 2026-11-27: "Their read tables are shown only to the
+signed-in page", and "read when you open their page, signed in (the page asks once)"). Once Jenkins answered, the
+status carries its version, whether you are signed in, the jobs, queue and nodes, the Build… form and Jenkins' words
+only when it is asked as the page: liminal-platform 0.42.2 asks so for a person its login shows signed in. Anyone else
+(another plugin, a program on this machine, a browser no one is signed in at) is given the plain view: its address,
+what this machine shows of it, when it read, `present`, `valid` and `why` as the page's, its container's own tables and
+forms, and nothing Jenkins answered; its facts the same. Its status says `onOpen` (Read again), so the page asks it once
+each time a person signed in opens it. A platform before 0.42.2 asks every status as no one: its page shows the plain
+view there, and asks nothing as it opens. The command line prints the page's view (the command typed is the ask).
+
     python -m plugin_platform_jenkins status | jobs | build JOB [NAME=value&...]
 """
 from __future__ import annotations
@@ -57,6 +67,15 @@ from .client import (OK, QUEUED, Answer, Jenkins, JenkinsError, Target, challeng
 from .listing import ROWS, ago, clock, took
 
 __version__ = "0.2.1"
+SHOWN = "shown on its page to a person signed in"  # what it read, for anyone but that page (0.2.1)
+TROUBLE = f"the last read did not go through whole: what Jenkins answered is {SHOWN}"
+ON_OPEN = {"hook": "refresh"}  # asked by the page once as a person signed in opens it (liminal-platform 0.42.2)
+
+
+def for_the_page() -> bool:
+    """Whether the one asking is the plugin's page, a person signed in there (liminal-platform 0.42.2 asks a status so
+    only for a person its login shows): what was read is given to it alone (0.2.1)."""
+    return asking.asker() == asking.PAGE
 READ_S = 30.0  # this machine is looked at (here.py) this far apart at most: the platform's page asks every few seconds
 READ_WAIT_S = 60.0  # a read waits this long for another's under way: more than a read takes at its GETs' bounds
 UNREAD = "not read yet (Read again asks it)"  # the summary's end before any read (0.2.1: the status reads nothing)
@@ -616,22 +635,25 @@ class JenkinsPlugin(ContainedService):
         with self._rt.lock:
             seen, crumb = dict(self._rt.seen), self._rt.crumb
         r = self._kept()
+        page = for_the_page()  # 0.2.1: its version, who is signed in and Jenkins' words for its page alone
         out: dict[str, dict[str, str]] = {}
         facts: dict[str, str] = {}
         if r is not None:
             facts["Address"] = r.target.base or "none: " + (r.target.problems[0] if r.target.problems else "")
-            facts["Read"] = f"{wall_clock(r.when)} (Read again reads anew)"
-            if r.version:
+            facts["Read"] = f"{wall_clock(r.when)} (Read again reads anew)" + (
+                "" if page else f": what it found is {SHOWN}")
+            if r.version and page:
                 facts["Version"] = f"{r.version} (its X-Jenkins header)"
-            facts["Signed in"] = self._signed(r)
+            if page:
+                facts["Signed in"] = self._signed(r)
         if seen["requests"]:
             failed = f", {seen['failed']:,} failed" if seen["failed"] else ""
             facts["Requests"] = f"{seen['requests']:,} made{failed}"
             facts["Last answer"] = ((f"HTTP {seen['status']} in {seen['seconds'] * 1000:.0f} ms" if seen["status"]
                                      else "none (no connection)") + f", {wall_clock(seen['at'])}")
-            if seen["error"]:
+            if seen["error"] and page:
                 facts["Last trouble"] = seen["error"][:200]
-        if crumb:
+        if crumb and page:
             facts["CSRF protection"] = f"at the last build: {crumb}"
         if facts:
             out[cards.REMOTE] = facts
@@ -651,6 +673,7 @@ class JenkinsPlugin(ContainedService):
             out["note"] = why  # said, never invalid: it can be placed in a container
         out.update(self._facts(r))
         out["tables"] = self._tables(r)
+        read = len(out["tables"])  # its first tables are what was read; its container's follow
         buildable = [j for j in r.jobs or () if j.buildable]
         out["forms"] = [self._build_form(r, buildable)] if buildable else []
         if self.app is not None:  # where it can run, asked of the container plugins through its app
@@ -670,8 +693,29 @@ class JenkinsPlugin(ContainedService):
                                        "note": "the password that opens Jenkins' setup wizard, shown once"})
         out["actions"] = [{"hook": "refresh", "args": [], "title": "Read again", "note": "asks Jenkins now"},
                           *out.get("actions", [])]
+        out["onOpen"] = dict(ON_OPEN)
         if problem:
             out["problem"] = problem
+        return out if r.unread or not r.answered or for_the_page() else self._plain(out, read)
+
+    @staticmethod
+    def _plain(page: dict, read: int) -> dict:
+        """The status for anyone but its page once Jenkins answered (0.2.1; the user, 2026-11-27: "Their read tables
+        are shown only to the signed-in page"): its address, what this machine shows of it and when it read;
+        `present`, `valid` and `why` are the page's own (the platform attaches and lets go by whatever status it read
+        last, whoever asked), its container's own tables and forms stay, and nothing Jenkins answered is in it: not its
+        version, who is signed in, a job, a count, the Build… form or its words. Before a read, and where nothing
+        answered, the page's view holds nothing of Jenkins, and is given to everyone."""
+        out = {k: page[k] for k in ("present", "valid", "why", "note", "address", "installed", "readAt", "actions",
+                                    "onOpen") if k in page}
+        at = f"at {page.get('address', '')}"
+        hidden = [{**{k: v for k, v in t.items() if k != "actions"}, "note": at, "rows": [],
+                   "empty": f"What it read is {SHOWN}."} for t in page["tables"][:read]]
+        out.update({"summary": f"Jenkins {at}: what Read again found is {SHOWN}",
+                    "tables": [*hidden, *page["tables"][read:]],
+                    "forms": [f for f in page.get("forms", []) if f.get("id") != "build"]})
+        if page.get("problem"):
+            out["problem"] = TROUBLE
         return out
 
     @staticmethod

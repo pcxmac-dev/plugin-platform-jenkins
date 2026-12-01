@@ -8,6 +8,8 @@ from __future__ import annotations
 import json
 import sys
 
+from liminal_libs.apps import asking
+
 from . import MACHINE
 from .client import JenkinsError
 
@@ -29,12 +31,14 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if what == "status" and not rest:
             MACHINE.refresh()
-            s = MACHINE.status()
+            with asking.asking(asking.PAGE):  # 0.2.1: the command typed is the page's ask, and prints the page's view
+                s = MACHINE.status()
             print(json.dumps(s, indent=1))
             return 0 if s.get("valid") else 1
         if what == "jobs" and not rest:
             MACHINE.refresh()
-            s = MACHINE.status()
+            with asking.asking(asking.PAGE):  # 0.2.1: as `status`
+                s = MACHINE.status()
             print(s.get("summary", ""))
             table = next((t for t in s.get("tables", []) if t.get("title") == "Jobs"), None)
             if table is None:
